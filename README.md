@@ -13,6 +13,21 @@ One install, five Claude skills, plus a router that tells Claude when to use eac
 | **REA** | Reverse-engineers binaries, Electron/JS apps, APKs and sites via MCP | [morluto/rea](https://github.com/morluto/rea) | MIT |
 | **skillforge** (router) | Decides which of the five to load, in what order | this repo | MIT |
 
+### Why 20 folders for 5 skills?
+
+Superpowers isn't one skill. Upstream it ships as 15 separate skills, one for each step of its workflow, and they load each other by name. For example, `using-superpowers` tells Claude to load `brainstorming`. The other four tools are one folder each, and the router adds one more:
+
+| Skill | Folders |
+|---|---|
+| Superpowers | 15: `brainstorming`, `writing-plans`, `executing-plans`, `test-driven-development`, `systematic-debugging`, `requesting-code-review`, `receiving-code-review`, `subagent-driven-development`, `dispatching-parallel-agents`, `using-git-worktrees`, `finishing-a-development-branch`, `verification-before-completion`, `using-superpowers`, `writing-skills`, `diagnosing-superpowers` |
+| Unslop | 1: `unslop` |
+| Graphify | 1: `graphify` |
+| Impeccable | 1: `impeccable` |
+| REA | 1: `reverse-engineer-anything` |
+| Router | 1: `skillforge` |
+
+SkillForge keeps the 15 folders as upstream ships them. Claude Code only finds skills that sit in their own top-level folder, and merging them would break the links between steps.
+
 ## Install into a project
 
 ### Quick install: `.agents/`, `.claude/` and `CLAUDE.md` in one command
@@ -127,7 +142,7 @@ REA is for software you own or are allowed to analyse. Read its [DISCLAIMER](htt
 ## Repository layout
 
 ```
-skills/                 all 20 skill folders (vendored, unmodified) + skills/skillforge (router, the only original skill)
+skills/                 all 20 skill folders: 19 vendored unmodified, plus skills/skillforge (the router, the only original skill)
 vendored.json           which upstream commit each skill folder came from
 bundle.json             upstream repos, pinned commits, copy rules, runtime needs
 plugins/                generated local plugins (skillforge, unslop); don't edit
