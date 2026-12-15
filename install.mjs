@@ -184,6 +184,36 @@ function writeClaudeMd(root, ids) {
   fs.writeFileSync(p, txt);
 }
 
+// Generated or per-user files that should stay out of git. Skills, CLAUDE.md and .mcp.json are meant to be committed.
+const GI_START = "# skillforge:start";
+const GI_END = "# skillforge:end";
+const GI_RE = new RegExp(`\\n*${GI_START}[\\s\\S]*?${GI_END}\\n?`);
+const GI_ENTRIES = [
+  ["graphify-out/", "Graphify knowledge graph (rebuild with /graphify .)"],
+  [".claude/settings.local.json", "per-user Claude Code settings"],
+];
+
+function writeGitignore(root) {
+  const p = path.join(root, ".gitignore");
+  const txt = fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
+  const outside = new Set(txt.replace(GI_RE, "\n").split(/\r?\n/).map((l) => l.trim()));
+  const entries = GI_ENTRIES.filter(([e]) => !outside.has(e) && !outside.has("/" + e));
+  const rest = txt.replace(GI_RE, "\n").trimEnd();
+  if (!entries.length) { if (rest !== txt.trimEnd()) fs.writeFileSync(p, rest + "\n"); return false; }
+  const block = [GI_START, ...entries.flatMap(([e, why]) => [`# ${why}`, e]), GI_END].join("\n");
+  fs.writeFileSync(p, rest + (rest ? "\n\n" : "") + block + "\n");
+  return true;
+}
+
+function removeGitignore(root) {
+  const p = path.join(root, ".gitignore");
+  if (!fs.existsSync(p)) return;
+  const t = fs.readFileSync(p, "utf8");
+  if (!GI_RE.test(t)) return;
+  const out = t.replace(GI_RE, "\n").trimEnd();
+  out ? fs.writeFileSync(p, out + "\n") : fs.rmSync(p);
+}
+
 // ---------- plugin mode ----------
 function installPlugin(root, ids, marketplace) {
   const p = path.join(root, ".claude", "settings.json");
@@ -259,6 +289,7 @@ function cmdInstall(args) {
 
   const allIds = mode === "plugin" ? ids : Object.keys(lock.skills).filter((k) => k !== BUNDLE.router.id);
   if (!args["no-claude-md"]) { writeClaudeMd(root, allIds); ok("CLAUDE.md ← SkillForge routing block"); }
+  if (!args["no-gitignore"] && writeGitignore(root)) ok(".gitignore ← graphify-out/, .claude/settings.local.json");
   lock.version = BUNDLE.version; lock.mode = mode; lock.installedAt = new Date().toISOString();
   writeJSON(lockPath, lock);
   log(`\n${green("Done.")} Restart Claude Code in this folder, then try: ${cyan("/graphify .")}  ${cyan("/impeccable init")}  ${cyan("/unslop cleanup README.md")}`);
@@ -274,6 +305,7 @@ function cmdTools(args) {
   log(bold(`\nSkillForge tools → ${root}\n`));
   setupRuntime(root, ids, args, lock);
   if (!args["no-claude-md"]) { writeClaudeMd(root, ids); ok("CLAUDE.md ← SkillForge routing block"); }
+  if (!args["no-gitignore"] && writeGitignore(root)) ok(".gitignore ← graphify-out/, .claude/settings.local.json");
   lock.version = BUNDLE.version; lock.mode = lock.mode || "tools"; lock.installedAt = new Date().toISOString();
   writeJSON(lockPath, lock);
   log(`\n${green("Done.")} Restart Claude Code in this folder.\n`);
@@ -304,6 +336,7 @@ function cmdUninstall(args) {
     const t = fs.readFileSync(cm, "utf8").replace(new RegExp(`\\n*${MARK_START}[\\s\\S]*?${MARK_END}\\n?`), "\n");
     t.trim() ? fs.writeFileSync(cm, t.trimEnd() + "\n") : fs.rmSync(cm);
   }
+  removeGitignore(root);
   fs.rmSync(lockPath, { force: true });
   for (const d of [path.join(root, ".claude", "skills"), path.join(root, ".claude")]) try { fs.rmdirSync(d); } catch {}
   log(green("Uninstalled.") + dim(" (CLI tools like graphify stay installed; remove with `uv tool uninstall graphifyy`.)"));
@@ -448,6 +481,7 @@ ${bold("Install options")}
   --force             overwrite skill folders not created by SkillForge
   --skip-tools        don't install the graphify Python CLI
   --no-claude-md      don't touch CLAUDE.md
+  --no-gitignore      don't touch .gitignore
   --marketplace o/r   GitHub repo hosting the marketplace (plugin mode)
 `);
 }

@@ -1,6 +1,6 @@
 {
   "name": "skillforge",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Install Superpowers, Unslop, Graphify, Impeccable and REA into any project with one command.",
   "type": "module",
   "bin": { "skillforge": "install.mjs" },
