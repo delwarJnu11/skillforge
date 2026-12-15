@@ -7,15 +7,14 @@
   },
   "metadata": {
     "description": "One marketplace for Superpowers, Unslop, Graphify, Impeccable and REA, plus a router skill that ties them together.",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "plugins": [
     {
       "name": "skillforge",
       "source": "./plugins/skillforge",
       "description": "Router: when to use which bundled skill.",
-      "version": "1.0.0",
-      "category": "productivity"
+      "version": "1.1.0"
     },
     {
       "name": "superpowers",
@@ -31,7 +30,7 @@
       "name": "unslop",
       "source": "./plugins/unslop",
       "description": "Unslop — upstream theclaymethod/unslop (MIT)",
-      "homepage": "https://github.com/theclaymethod/unslop"
+      "version": "2.3.0"
     },
     {
       "name": "graphify",

@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUNDLE = JSON.parse(fs.readFileSync(path.join(HERE, "bundle.json"), "utf8"));
+const VENDORED_PATH = path.join(HERE, "vendored.json");
+const VENDORED = fs.existsSync(VENDORED_PATH) ? JSON.parse(fs.readFileSync(VENDORED_PATH, "utf8")) : {};
 const IS_WIN = process.platform === "win32";
 const LOCK_NAME = "skillforge.lock.json";
 const MARK_START = "<!-- skillforge:start -->";
@@ -100,10 +102,10 @@ function expandCopies(spec, srcRoot) {
   return out;
 }
 
-function installCopy(spec, srcRoot, skillsDir, lock, force, root) {
+function installCopy(spec, copies, skillsDir, lock, force, root) {
   const placed = [];
-  for (const { src, name, include } of expandCopies(spec, srcRoot)) {
-    if (!fs.existsSync(path.join(src, "SKILL.md"))) { fail(`${spec.id}: ${rel(srcRoot, src)} has no SKILL.md (upstream layout changed?)`); continue; }
+  for (const { src, name, include } of copies) {
+    if (!fs.existsSync(path.join(src, "SKILL.md"))) { fail(`${spec.id}: ${name} has no SKILL.md (upstream layout changed?)`); continue; }
     const dst = path.join(skillsDir, name);
     const ours = Object.values(lock.skills || {}).some((s) => s.paths?.includes(rel(root, dst)));
     if (fs.existsSync(dst) && !ours && !force) { warn(`${rel(root, dst)} exists and isn't managed by SkillForge — skipped (use --force)`); continue; }
@@ -136,6 +138,17 @@ function installPythonTool(tool, { skipTools }) {
     if (run(cmd, args, { quiet: true, shell: true }).code === 0) return ok(`installed ${pkg} via ${cmd}`);
   }
   warn(`could not install ${pkg}. Install uv (https://docs.astral.sh/uv/) then: uv tool install ${pkg}`);
+}
+
+function setupRuntime(root, ids, args, lock) {
+  const mcp = {};
+  for (const id of ids) {
+    const spec = BUNDLE.skills.find((s) => s.id === id);
+    if (spec.mcp) { Object.assign(mcp, spec.mcp); ok(`.mcp.json ← ${Object.keys(spec.mcp).join(", ")} MCP server`); }
+    if (spec.tool) installPythonTool(spec.tool, args);
+    for (const r of spec.requires || []) if (![r.cmd, ...(r.alt || [])].some(has)) warn(`${r.cmd} not found — needed for ${r.why}${r.optional ? " (optional)" : ""}`);
+  }
+  if (Object.keys(mcp).length) { mergeMcp(root, mcp); lock.mcp = [...new Set([...(lock.mcp || []), ...Object.keys(mcp)])]; }
 }
 
 function writeClaudeMd(root, ids) {
@@ -197,28 +210,35 @@ function cmdInstall(args) {
 
   if (mode === "copy") {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skillforge-"));
-    const mcp = {};
     try {
       for (const id of ids) {
         const spec = BUNDLE.skills.find((s) => s.id === id);
-        log(bold(spec.title) + dim(`  ${spec.repo}`));
-        let src;
-        try { src = fetchRepo(spec.repo, args.latest ? "HEAD" : spec.ref, tmp); }
-        catch (e) { fail(e.message); continue; }
-        const placed = installCopy(spec, src.dir, skillsDir, lock, !!args.force, root);
+        const v = VENDORED[id];
+        let copies, ref;
+        if (v && !args.latest) {
+          // default: files shipped in this package's skills/ folder (pinned by `sync`)
+          log(bold(spec.title) + dim(`  ${spec.repo}@${v.ref.slice(0, 7)} (bundled)`));
+          copies = v.dirs.map((n) => ({ src: path.join(HERE, "skills", n), name: n }));
+          ref = v.ref;
+        } else {
+          log(bold(spec.title) + dim(`  ${spec.repo} (downloading)`));
+          let src;
+          try { src = fetchRepo(spec.repo, args.latest ? "HEAD" : spec.ref, tmp); }
+          catch (e) { fail(e.message); continue; }
+          copies = expandCopies(spec, src.dir);
+          ref = src.sha;
+        }
+        const placed = installCopy(spec, copies, skillsDir, lock, !!args.force, root);
         placed.forEach((p) => ok(p));
-        lock.skills[id] = { repo: spec.repo, ref: src.sha, license: spec.license, paths: placed };
-        if (spec.mcp) { Object.assign(mcp, spec.mcp); ok(`.mcp.json ← ${Object.keys(spec.mcp).join(", ")} MCP server`); }
-        if (spec.tool) installPythonTool(spec.tool, args);
-        for (const r of spec.requires || []) if (![r.cmd, ...(r.alt || [])].some(has)) warn(`${r.cmd} not found — needed for ${r.why}${r.optional ? " (optional)" : ""}`);
+        lock.skills[id] = { repo: spec.repo, ref, license: spec.license, paths: placed };
       }
-      // router skill ships inside this package
       const rdst = path.join(skillsDir, BUNDLE.router.to);
       fs.rmSync(rdst, { recursive: true, force: true });
       copyDir(path.join(HERE, BUNDLE.router.from), rdst);
       lock.skills[BUNDLE.router.id] = { repo: BUNDLE.marketplace, ref: BUNDLE.version, paths: [rel(root, rdst)] };
       log(bold("Router")); ok(rel(root, rdst));
-      if (Object.keys(mcp).length) { mergeMcp(root, mcp); lock.mcp = [...new Set([...(lock.mcp || []), ...Object.keys(mcp)])]; }
+      log(bold("Runtime"));
+      setupRuntime(root, ids, args, lock);
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
 
@@ -228,6 +248,20 @@ function cmdInstall(args) {
   writeJSON(lockPath, lock);
   log(`\n${green("Done.")} Restart Claude Code in this folder, then try: ${cyan("/graphify .")}  ${cyan("/impeccable init")}  ${cyan("/unslop cleanup README.md")}`);
   log(dim("Commit .claude/, .mcp.json and CLAUDE.md so everyone on the project gets the same skills.\n"));
+}
+
+// For users who got the skill files from skills.sh (`npx skills add`): add only the runtime pieces
+function cmdTools(args) {
+  const root = path.resolve(args.dir || process.cwd());
+  const lockPath = path.join(root, ".claude", LOCK_NAME);
+  const lock = readJSON(lockPath, { skills: {} });
+  const ids = selected(args);
+  log(bold(`\nSkillForge tools → ${root}\n`));
+  setupRuntime(root, ids, args, lock);
+  if (!args["no-claude-md"]) { writeClaudeMd(root, ids); ok("CLAUDE.md ← SkillForge routing block"); }
+  lock.version = BUNDLE.version; lock.mode = lock.mode || "tools"; lock.installedAt = new Date().toISOString();
+  writeJSON(lockPath, lock);
+  log(`\n${green("Done.")} Restart Claude Code in this folder.\n`);
 }
 
 function cmdUninstall(args) {
@@ -284,26 +318,63 @@ function cmdList() {
   log("");
 }
 
-// Maintainer: vendor Unslop for plugin mode + regenerate marketplace.json from bundle.json
+// Maintainer: vendor all five skills into skills/ (with upstream LICENSE/NOTICE) + regenerate marketplace.json
+const UPSTREAM_LEGAL = ["LICENSE", "LICENSE.md", "LICENSE-MIT", "NOTICE", "NOTICE.md"];
 function cmdSync(args) {
+  const skillsRoot = path.join(HERE, "skills");
+  fs.mkdirSync(skillsRoot, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skillforge-sync-"));
+  const vendored = {};
   try {
-    const un = BUNDLE.skills.find((s) => s.id === "unslop");
-    const src = fetchRepo(un.repo, args.latest ? "HEAD" : un.ref, tmp);
-    const dst = path.join(HERE, "plugins", "unslop", "skills", "unslop");
-    fs.rmSync(dst, { recursive: true, force: true });
-    copyDir(src.dir, dst, un.copy[0].include);
-    ok(`vendored unslop @ ${src.sha.slice(0, 10)} → plugins/unslop/skills/unslop`);
+    for (const old of Object.values(VENDORED)) for (const d of old.dirs) fs.rmSync(path.join(skillsRoot, d), { recursive: true, force: true });
+    for (const spec of BUNDLE.skills) {
+      const src = fetchRepo(spec.repo, args.latest ? "HEAD" : spec.ref, tmp);
+      const dirs = [];
+      for (const { src: from, name, include } of expandCopies(spec, src.dir)) {
+        if (name === BUNDLE.router.to) throw new Error(`${spec.id}: skill name "${name}" clashes with the router`);
+        const dst = path.join(skillsRoot, name);
+        copyDir(from, dst, include);
+        const legal = UPSTREAM_LEGAL.filter((f) => fs.existsSync(path.join(src.dir, f)) && !fs.existsSync(path.join(dst, f)));
+        for (const f of legal) fs.copyFileSync(path.join(src.dir, f), path.join(dst, f));
+        fs.writeFileSync(path.join(dst, "UPSTREAM.md"),
+          `# ${name}\n\nPart of **${spec.title}** by its original authors, vendored unmodified by SkillForge.\n\n` +
+          `- Source: https://github.com/${spec.repo}\n- Commit: ${src.sha}\n- License: ${spec.license}` +
+          (legal.length ? ` (see ${legal.join(", ")})` : " (declared upstream; no license file in the repo)") +
+          `\n\nReport problems with this skill upstream, not to SkillForge.\n`);
+        dirs.push(name);
+      }
+      vendored[spec.id] = { repo: spec.repo, ref: src.sha, license: spec.license, dirs };
+      ok(`${spec.id.padEnd(11)} @ ${src.sha.slice(0, 10)} → skills/${dirs.length > 1 ? `{${dirs.length} skills}` : dirs[0]}`);
+    }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  writeJSON(VENDORED_PATH, vendored);
+
   const owner = BUNDLE.marketplace.split("/")[0];
+  // Local plugins get their own folder holding only their skill(s), so Claude Code never auto-loads the shared skills/ tree.
+  const pluginsRoot = path.join(HERE, "plugins");
+  fs.rmSync(pluginsRoot, { recursive: true, force: true });
+  const local = (name, dirs, description, version, extra = {}) => {
+    const proot = path.join(pluginsRoot, name);
+    for (const d of dirs) copyDir(path.join(skillsRoot, d), path.join(proot, "skills", d));
+    writeJSON(path.join(proot, ".claude-plugin", "plugin.json"), { name, version, description, author: extra.author || { name: owner, url: `https://github.com/${owner}` }, license: extra.license || "MIT", repository: extra.repository || `https://github.com/${BUNDLE.marketplace}`, skills: "./skills/" });
+    fs.writeFileSync(path.join(proot, "README.md"),
+      `# ${name}\n\n${description}\n\nThis plugin is part of the SkillForge bundle (https://github.com/${BUNDLE.marketplace}), ` +
+      `which installs Superpowers, Unslop, Graphify, Impeccable and REA together with a router skill. ` +
+      `Install it with \`/plugin marketplace add ${BUNDLE.marketplace}\` and \`/plugin install ${name}@skillforge\`, ` +
+      `or install every skill into a project with \`npx github:${BUNDLE.marketplace}\`.\n\n` +
+      `This folder is generated by \`node install.mjs sync\` from \`skills/\`. Edit the source there, not here.\n`);
+    return { name, source: `./plugins/${name}`, description, version };
+  };
   const market = {
     $schema: "https://anthropic.com/claude-code/marketplace.schema.json",
     name: "skillforge",
     owner: { name: owner, url: `https://github.com/${owner}` },
     metadata: { description: "One marketplace for Superpowers, Unslop, Graphify, Impeccable and REA, plus a router skill that ties them together.", version: BUNDLE.version },
     plugins: [
-      { name: "skillforge", source: "./plugins/skillforge", description: "Router: when to use which bundled skill.", version: BUNDLE.version, category: "productivity" },
-      ...BUNDLE.skills.map((s) => ({ name: s.plugin.name, source: s.plugin.source?.source === "github" ? { ...s.plugin.source, sha: s.ref } : s.plugin.source, description: `${s.title} — upstream ${s.repo} (${s.license})`, homepage: `https://github.com/${s.repo}` })),
+      local("skillforge", [BUNDLE.router.to], "Router: when to use which bundled skill.", BUNDLE.version),
+      ...BUNDLE.skills.map((s) => s.plugin.source === "local"
+        ? local(s.plugin.name, vendored[s.id].dirs, `${s.title} — upstream ${s.repo} (${s.license})`, s.plugin.version, { license: s.license, repository: `https://github.com/${s.repo}`, author: { name: s.repo.split("/")[0], url: `https://github.com/${s.repo.split("/")[0]}` } })
+        : { name: s.plugin.name, source: s.plugin.source.source === "github" ? { ...s.plugin.source, sha: vendored[s.id].ref } : s.plugin.source, description: `${s.title} — upstream ${s.repo} (${s.license})`, homepage: `https://github.com/${s.repo}` }),
     ],
   };
   writeJSON(path.join(HERE, ".claude-plugin", "marketplace.json"), market);
@@ -330,10 +401,11 @@ ${bold("Usage")}  npx github:${BUNDLE.marketplace} [command] [options]
 
 ${bold("Commands")}
   install      (default) add the bundle to a project
+  tools        only add runtime pieces (graphify CLI, REA MCP, CLAUDE.md) — use after \`npx skills add\`
   doctor       check prerequisites and what's installed
   uninstall    remove everything SkillForge added
   list         show bundled skills and pinned versions
-  sync         ${dim("maintainer: vendor unslop + regenerate marketplace.json")}
+  sync         ${dim("maintainer: vendor all skills into skills/ + regenerate marketplace.json")}
   update-lock  ${dim("maintainer: bump pinned refs to upstream HEAD")}
 
 ${bold("Install options")}
@@ -342,7 +414,7 @@ ${bold("Install options")}
   --mode plugin       register the SkillForge marketplace in .claude/settings.json
   --only a,b          install a subset (${BUNDLE.skills.map((s) => s.id).join(", ")})
   --skip a,b          install all except these
-  --latest            use upstream HEAD instead of pinned refs
+  --latest            download upstream HEAD instead of the bundled pinned copies
   --force             overwrite skill folders not created by SkillForge
   --skip-tools        don't install the graphify Python CLI
   --no-claude-md      don't touch CLAUDE.md
@@ -353,5 +425,5 @@ ${bold("Install options")}
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0] || (args.help || args.h ? "help" : "install");
 try {
-  ({ install: cmdInstall, uninstall: cmdUninstall, doctor: cmdDoctor, list: cmdList, sync: cmdSync, "update-lock": cmdUpdateLock, help }[cmd] || (() => { help(); process.exitCode = 1; }))(args);
+  ({ install: cmdInstall, tools: cmdTools, uninstall: cmdUninstall, doctor: cmdDoctor, list: cmdList, sync: cmdSync, "update-lock": cmdUpdateLock, help }[cmd] || (() => { help(); process.exitCode = 1; }))(args);
 } catch (e) { fail(e.message); process.exitCode = 1; }

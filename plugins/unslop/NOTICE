@@ -1,4 +1,0 @@
-skills/unslop/ is vendored from https://github.com/theclaymethod/unslop
-(commit 0f4a07f5ca8bb400b4d4450b00d67c6e4a30b85a, v2.3.0) by claytonkim, licensed MIT
-per the upstream SKILL.md and README. Only SKILL.md, references/, presets/, scripts/ and
-assets/ are included. Refresh with `node install.mjs sync`.

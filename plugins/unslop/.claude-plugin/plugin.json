@@ -1,9 +1,12 @@
 {
   "name": "unslop",
   "version": "2.3.0",
-  "description": "Edit or audit prose for AI writing patterns; teach, cleanup, rewrite, mimic. Vendored from theclaymethod/unslop (MIT) because upstream ships no plugin manifest.",
-  "author": { "name": "claytonkim", "url": "https://github.com/theclaymethod" },
-  "repository": "https://github.com/theclaymethod/unslop",
+  "description": "Unslop — upstream theclaymethod/unslop (MIT)",
+  "author": {
+    "name": "theclaymethod",
+    "url": "https://github.com/theclaymethod"
+  },
   "license": "MIT",
+  "repository": "https://github.com/theclaymethod/unslop",
   "skills": "./skills/"
 }

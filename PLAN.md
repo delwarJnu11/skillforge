@@ -58,3 +58,6 @@ It also has recipes for feature work, bug fixes, cloning a behavior from another
 1. Push this folder to `github.com/delwarJnu11/skillforge`. The `npx github:` command and the marketplace both point there; change `marketplace` in `bundle.json` if you use another repo.
 2. Optional: `npm publish` so it can be run as `npx skillforge`.
 3. Optional: a Windows test pass. The code avoids POSIX-only calls, but it has only been tested on Linux.
+
+## 7. Change log
+- **1.1 (skills.sh support):** all five skills are now vendored into `skills/` with their upstream LICENSE/NOTICE files and an `UPSTREAM.md`. `npx skills add delwarJnu11/skillforge` finds 20 skills, up from 2. Copy mode installs from the bundled files, so it no longer needs git or network for skill files. A new `tools` command adds only the runtime pieces (graphify CLI, REA MCP). Local plugins are generated into `plugins/` by `sync`.

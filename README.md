@@ -2,6 +2,8 @@
 
 One install, five Claude skills, plus a router that tells Claude when to use each one.
 
+[![skills.sh](https://skills.sh/b/delwarJnu11/skillforge)](https://skills.sh/delwarJnu11/skillforge)
+
 | Skill | What it does | Upstream | License |
 |---|---|---|---|
 | **Superpowers** | Brainstorm → plan → TDD → review → finish workflow (15 skills) | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
@@ -13,6 +15,18 @@ One install, five Claude skills, plus a router that tells Claude when to use eac
 
 ## Install into a project
 
+### Option A: skills.sh (skill files only)
+
+```bash
+npx skills add delwarJnu11/skillforge          # pick skills interactively
+npx skills add delwarJnu11/skillforge --all    # all 20 skill folders
+npx github:delwarJnu11/skillforge tools        # then: graphify CLI + REA MCP + CLAUDE.md
+```
+
+The `skills` CLI copies skill files only. Graphify also needs its Python CLI and REA needs its MCP server, so run the `tools` command once afterwards. The router skill offers to do this the first time it notices either piece is missing.
+
+### Option B: SkillForge installer (everything in one step)
+
 From the project root:
 
 ```bash
@@ -21,7 +35,7 @@ npx github:delwarJnu11/skillforge
 
 The command:
 
-1. Downloads each skill at a pinned commit and copies it into `.claude/skills/`.
+1. Copies each skill into `.claude/skills/` from the pinned copies bundled in `skills/`. Add `--latest` to download upstream HEAD instead.
 2. Adds the REA MCP server to `.mcp.json`, keeping any servers you already have.
 3. Installs the `graphify` CLI with `uv`, falling back to `pipx` and then `pip`.
 4. Adds a routing block to `CLAUDE.md` between `<!-- skillforge -->` markers.
@@ -29,7 +43,7 @@ The command:
 
 Commit `.claude/`, `.mcp.json` and `CLAUDE.md`, and everyone who clones the repo gets the same skills. Restart Claude Code in the folder, then try `/graphify .`, `/impeccable init` or `/unslop cleanup README.md`.
 
-### Plugin mode (Claude Code marketplace)
+### Option C: plugin mode (Claude Code marketplace)
 
 ```bash
 npx github:delwarJnu11/skillforge install --mode plugin
@@ -83,7 +97,7 @@ Other commands: `doctor`, `list`, `uninstall`. Uninstall removes only what the l
 
 ```bash
 node install.mjs update-lock   # bump pinned commits to upstream HEAD
-node install.mjs sync          # re-vendor Unslop + regenerate marketplace.json
+node install.mjs sync          # re-vendor all skills into skills/, rebuild plugins/ + marketplace.json
 npm test                       # smoke test: installs into a temp project and checks every SKILL.md
 claude plugin validate .       # validate the marketplace
 ```
@@ -94,6 +108,17 @@ claude plugin validate .       # validate the marketplace
 
 REA is for software you own or are allowed to analyse. Read its [DISCLAIMER](https://github.com/morluto/rea/blob/main/DISCLAIMER.md). The router skill tells Claude to ask before running REA on anything else.
 
+## Repository layout
+
+```
+skills/                 all 20 skill folders (vendored, unmodified) + skills/skillforge (router, the only original skill)
+vendored.json           which upstream commit each skill folder came from
+bundle.json             upstream repos, pinned commits, copy rules, runtime needs
+plugins/                generated local plugins (skillforge, unslop); don't edit
+.claude-plugin/         generated marketplace.json
+install.mjs             installer / maintainer CLI
+```
+
 ## Credits
 
-All five skills belong to their authors. SkillForge only fetches them, pins their versions and routes between them. Unslop is vendored under `plugins/unslop/` because it ships no plugin manifest; see `plugins/unslop/NOTICE`.
+All five skills belong to their original authors and keep their own licenses. Each vendored folder in `skills/` contains the upstream `LICENSE` (and `NOTICE` for the Apache-2.0 projects) plus an `UPSTREAM.md` naming the source repo and commit. SkillForge only pins versions, packages the skills and routes between them. Report bugs in a skill to its upstream repo. See `THIRD_PARTY_NOTICES.md`.
