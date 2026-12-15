@@ -1,7 +1,7 @@
 {
   "$comment": "Single source of truth for the SkillForge bundle. Pinned refs keep installs reproducible; run `node install.mjs update-lock` to bump them.",
   "name": "skillforge",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "marketplace": "delwarJnu11/skillforge",
   "router": {
     "id": "skillforge",

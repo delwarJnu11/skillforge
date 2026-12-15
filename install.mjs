@@ -43,11 +43,24 @@ function parseArgs(argv) {
   return out;
 }
 
+const quote = (a) => (/^[\w@=.:/\\+-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '\\"')}"`);
 function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { stdio: opts.quiet ? "pipe" : "inherit", encoding: "utf8", shell: IS_WIN && opts.shell, ...opts });
+  const useShell = IS_WIN && opts.shell; // Windows needs a shell for .cmd shims (npx, uv, pipx)
+  const { shell: _s, quiet, ...rest } = opts;
+  const r = useShell
+    ? spawnSync([cmd, ...args].map(quote).join(" "), { stdio: quiet ? "pipe" : "inherit", encoding: "utf8", shell: true, ...rest })
+    : spawnSync(cmd, args, { stdio: quiet ? "pipe" : "inherit", encoding: "utf8", ...rest });
   return { code: r.status ?? (r.error ? 127 : 1), out: (r.stdout || "").trim(), err: (r.stderr || "").trim() };
 }
 const has = (cmd) => run(cmd, ["--version"], { quiet: true, shell: true }).code === 0;
+const PYTHONS = IS_WIN ? ["py", "python", "python3"] : ["python3", "python"];
+const findPython = () => PYTHONS.find((p) => {
+  const r = run(p, ["-c", "import sys;print(sys.version_info[0])"], { quiet: true, shell: true });
+  return r.code === 0 && r.out.trim() === "3";
+});
+const UV_HINT = IS_WIN
+  ? 'winget install --id=astral-sh.uv -e   (or: powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex")'
+  : "curl -LsSf https://astral.sh/uv/install.sh | sh";
 
 const readJSON = (p, d = {}) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return d; } };
 const writeJSON = (p, o) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(o, null, 2) + "\n"); };
@@ -127,17 +140,19 @@ function installPythonTool(tool, { skipTools }) {
   if (has(tool.bin)) return ok(`${tool.bin} CLI already on PATH`);
   if (skipTools) return warn(`${tool.bin} CLI not installed (--skip-tools). Later: uv tool install ${tool.package}`);
   const pkg = tool.version ? `${tool.package}==${tool.version}` : tool.package;
+  const py = findPython();
   const tries = [
     ["uv", ["tool", "install", pkg]],
     ["pipx", ["install", pkg]],
-    [IS_WIN ? "python" : "python3", ["-m", "pip", "install", "--user", pkg]],
+    ...(py ? [[py, ["-m", "pip", "install", "--user", pkg]]] : []),
   ];
   for (const [cmd, args] of tries) {
     if (!has(cmd)) continue;
     log(dim(`    $ ${cmd} ${args.join(" ")}`));
     if (run(cmd, args, { quiet: true, shell: true }).code === 0) return ok(`installed ${pkg} via ${cmd}`);
   }
-  warn(`could not install ${pkg}. Install uv (https://docs.astral.sh/uv/) then: uv tool install ${pkg}`);
+  warn(`could not install ${pkg}. Install uv, open a NEW terminal, then re-run this command:`);
+  log(dim(`    ${UV_HINT}`));
 }
 
 function setupRuntime(root, ids, args, lock) {
@@ -146,7 +161,7 @@ function setupRuntime(root, ids, args, lock) {
     const spec = BUNDLE.skills.find((s) => s.id === id);
     if (spec.mcp) { Object.assign(mcp, spec.mcp); ok(`.mcp.json ← ${Object.keys(spec.mcp).join(", ")} MCP server`); }
     if (spec.tool) installPythonTool(spec.tool, args);
-    for (const r of spec.requires || []) if (![r.cmd, ...(r.alt || [])].some(has)) warn(`${r.cmd} not found — needed for ${r.why}${r.optional ? " (optional)" : ""}`);
+    for (const r of spec.requires || []) if (r.cmd === "python3" ? !findPython() : ![r.cmd, ...(r.alt || [])].some(has)) warn(`${r.cmd} not found — needed for ${r.why}${r.optional ? " (optional)" : ""}`);
   }
   if (Object.keys(mcp).length) { mergeMcp(root, mcp); lock.mcp = [...new Set([...(lock.mcp || []), ...Object.keys(mcp)])]; }
 }
@@ -300,15 +315,30 @@ function cmdDoctor(args) {
   log(bold("\nSkillForge doctor") + dim(`  ${root}\n`));
   const [maj] = process.versions.node.split(".").map(Number);
   maj >= 18 ? ok(`node ${process.versions.node}`) : fail(`node ${process.versions.node} (need 18+; REA prefers 22+)`);
-  for (const t of ["git", "uv", "python3", "graphify", "npx"]) has(t) ? ok(t) : warn(`${t} not found`);
-  if (!lock) return warn("SkillForge not installed in this folder");
-  log(dim(`\n  mode ${lock.mode}, installed ${lock.installedAt}`));
-  for (const [id, s] of Object.entries(lock.skills)) {
-    const missing = (s.paths || []).filter((p) => !fs.existsSync(path.join(root, p, "SKILL.md")));
-    missing.length ? fail(`${id}: missing ${missing.join(", ")}`) : ok(`${id} (${(s.paths || []).length} skill dir${(s.paths || []).length === 1 ? "" : "s"}) @ ${String(s.ref).slice(0, 10)}`);
+  for (const t of ["git", "npx"]) has(t) ? ok(t) : warn(`${t} not found`);
+  const py = findPython();
+  py ? ok(`python (${py})`) : warn(`Python 3 not found — needed by Graphify (3.11+) and Unslop's scripts`);
+  has("uv") ? ok("uv") : warn(`uv not found — install: ${UV_HINT}`);
+  has("graphify") ? ok("graphify CLI") : warn("graphify CLI not found — run: npx github:" + BUNDLE.marketplace + " tools");
+
+  log(bold("\n  Skills"));
+  const where = [".claude/skills", ".agents/skills"].map((d) => path.join(root, d));
+  const expected = [BUNDLE.router.to, ...Object.values(VENDORED).flatMap((v) => v.dirs)];
+  const found = (n) => where.find((d) => fs.existsSync(path.join(d, n, "SKILL.md")));
+  const byId = [[BUNDLE.router.id, [BUNDLE.router.to]], ...Object.entries(VENDORED).map(([id, v]) => [id, v.dirs])];
+  for (const [id, dirs] of byId) {
+    const miss = dirs.filter((n) => !found(n));
+    miss.length ? warn(`${id}: missing ${miss.slice(0, 3).join(", ")}${miss.length > 3 ? ` +${miss.length - 3} more` : ""}`)
+                : ok(`${id} (${dirs.length}) in ${rel(root, found(dirs[0]))}`);
   }
+  if (expected.every((n) => !found(n))) warn("no SkillForge skills here — run: npx skills add " + BUNDLE.marketplace + "  or  npx github:" + BUNDLE.marketplace);
+
+  log(bold("\n  Runtime"));
   const mcp = readJSON(path.join(root, ".mcp.json"), {}).mcpServers || {};
-  for (const k of lock.mcp || []) mcp[k] ? ok(`MCP server "${k}" configured`) : fail(`MCP server "${k}" missing from .mcp.json`);
+  mcp.rea ? ok('REA MCP server in .mcp.json') : warn("REA MCP server not configured — run: npx github:" + BUNDLE.marketplace + " tools");
+  const cm = path.join(root, "CLAUDE.md");
+  fs.existsSync(cm) && fs.readFileSync(cm, "utf8").includes(MARK_START) ? ok("CLAUDE.md routing block") : warn("CLAUDE.md routing block missing (added by install / tools)");
+  if (lock) log(dim(`\n  installed by SkillForge ${lock.version} (${lock.mode}) at ${lock.installedAt}`));
   log("");
 }
 
