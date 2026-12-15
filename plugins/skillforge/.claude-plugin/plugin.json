@@ -1,0 +1,9 @@
+{
+  "name": "skillforge",
+  "version": "1.0.0",
+  "description": "Router skill that decides when to use Superpowers, Graphify, REA, Impeccable and Unslop together.",
+  "author": { "name": "Delwar", "url": "https://github.com/delwarJnu11" },
+  "repository": "https://github.com/delwarJnu11/skillforge",
+  "license": "MIT",
+  "skills": "./skills/"
+}

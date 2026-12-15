@@ -1,0 +1,16 @@
+{
+  "name": "skillforge",
+  "version": "1.0.0",
+  "description": "Install Superpowers, Unslop, Graphify, Impeccable and REA into any project with one command.",
+  "type": "module",
+  "bin": { "skillforge": "install.mjs" },
+  "files": ["install.mjs", "bundle.json", "plugins/", ".claude-plugin/"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "sync": "node install.mjs sync",
+    "update-lock": "node install.mjs update-lock",
+    "test": "node scripts/smoke-test.mjs"
+  },
+  "repository": "github:delwarJnu11/skillforge",
+  "license": "MIT"
+}

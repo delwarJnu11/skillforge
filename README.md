@@ -1,0 +1,99 @@
+# SkillForge
+
+One install, five Claude skills, plus a router that tells Claude when to use each one.
+
+| Skill | What it does | Upstream | License |
+|---|---|---|---|
+| **Superpowers** | Brainstorm → plan → TDD → review → finish workflow (15 skills) | [obra/superpowers](https://github.com/obra/superpowers) | MIT |
+| **Unslop** | Strips AI writing patterns from prose; can learn and mimic a voice | [theclaymethod/unslop](https://github.com/theclaymethod/unslop) | MIT |
+| **Graphify** | Turns the repo into a queryable knowledge graph (`/graphify .`) | [safishamsi/graphify](https://github.com/safishamsi/graphify) | Apache-2.0 |
+| **Impeccable** | Frontend design language, 24 `/impeccable` commands | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 |
+| **REA** | Reverse-engineers binaries, Electron/JS apps, APKs and sites via MCP | [morluto/rea](https://github.com/morluto/rea) | MIT |
+| **skillforge** (router) | Decides which of the five to load, in what order | this repo | MIT |
+
+## Install into a project
+
+From the project root:
+
+```bash
+npx github:delwarJnu11/skillforge
+```
+
+The command:
+
+1. Downloads each skill at a pinned commit and copies it into `.claude/skills/`.
+2. Adds the REA MCP server to `.mcp.json`, keeping any servers you already have.
+3. Installs the `graphify` CLI with `uv`, falling back to `pipx` and then `pip`.
+4. Adds a routing block to `CLAUDE.md` between `<!-- skillforge -->` markers.
+5. Records everything it wrote in `.claude/skillforge.lock.json`.
+
+Commit `.claude/`, `.mcp.json` and `CLAUDE.md`, and everyone who clones the repo gets the same skills. Restart Claude Code in the folder, then try `/graphify .`, `/impeccable init` or `/unslop cleanup README.md`.
+
+### Plugin mode (Claude Code marketplace)
+
+```bash
+npx github:delwarJnu11/skillforge install --mode plugin
+```
+
+This writes `.claude/settings.json` instead of copying files. It registers the SkillForge marketplace and enables all six plugins, and Claude Code prompts each teammate to install them when they trust the folder. Plugin mode also brings each upstream's hooks, such as the Superpowers session bootstrap and the Graphify search guard. Copy mode leaves those hooks out.
+
+You can also do it by hand inside Claude Code:
+
+```
+/plugin marketplace add delwarJnu11/skillforge
+/plugin install superpowers@skillforge
+/plugin install unslop@skillforge
+/plugin install graphify@skillforge
+/plugin install impeccable@skillforge
+/plugin install rea@skillforge
+/plugin install skillforge@skillforge
+```
+
+| | copy (default) | plugin |
+|---|---|---|
+| Files live in the repo | yes | no (Claude Code's plugin cache) |
+| Works offline after install | yes | after first install |
+| Upstream hooks / subagents | no | yes |
+| Other agents (Codex, Cursor) can read `.claude/skills` | yes | no |
+| Update | re-run with a newer SkillForge | `/plugin update` |
+
+### Options
+
+```
+--dir <path>      target project (default: cwd)
+--only a,b        subset: superpowers, unslop, graphify, impeccable, rea
+--skip a,b        everything except these
+--latest          upstream HEAD instead of pinned commits
+--force           overwrite skill folders SkillForge didn't create
+--skip-tools      don't install the graphify CLI
+--no-claude-md    leave CLAUDE.md alone
+```
+
+Other commands: `doctor`, `list`, `uninstall`. Uninstall removes only what the lock file lists.
+
+## Requirements
+
+- Node 18+. REA itself targets Node 22+.
+- `git`, or failing that `tar`, which ships with Windows 10+, macOS and Linux.
+- Python 3.11+ and `uv` for Graphify.
+- Python 3 for Unslop's optional scoring scripts.
+- REA's native-binary analysis needs your own Ghidra, IDA or Hopper install. JS, Electron, APK and web targets work without one.
+
+## Maintaining the bundle
+
+```bash
+node install.mjs update-lock   # bump pinned commits to upstream HEAD
+node install.mjs sync          # re-vendor Unslop + regenerate marketplace.json
+npm test                       # smoke test: installs into a temp project and checks every SKILL.md
+claude plugin validate .       # validate the marketplace
+```
+
+`.github/workflows/update.yml` runs these steps weekly and opens a PR, so upstream changes get reviewed before anyone installs them.
+
+## Responsible use
+
+REA is for software you own or are allowed to analyse. Read its [DISCLAIMER](https://github.com/morluto/rea/blob/main/DISCLAIMER.md). The router skill tells Claude to ask before running REA on anything else.
+
+## Credits
+
+All five skills belong to their authors. SkillForge only fetches them, pins their versions and routes between them. Unslop is vendored under `plugins/unslop/` because it ships no plugin manifest; see `plugins/unslop/NOTICE`.

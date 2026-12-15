@@ -1,0 +1,21 @@
+name: Bump upstream skills
+on:
+  schedule: [{ cron: "0 3 * * 1" }]
+  workflow_dispatch:
+permissions: { contents: write, pull-requests: write }
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node install.mjs update-lock
+      - run: node install.mjs sync
+      - run: npm test
+      - uses: peter-evans/create-pull-request@v6
+        with:
+          branch: bump-upstream
+          title: "Bump pinned upstream skills"
+          body: "Automated weekly bump. Review upstream changelogs before merging."
+          commit-message: "chore: bump pinned upstream skills"
