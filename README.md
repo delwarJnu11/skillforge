@@ -15,6 +15,20 @@ One install, five Claude skills, plus a router that tells Claude when to use eac
 
 ## Install into a project
 
+### Quick install: `.agents/`, `.claude/` and `CLAUDE.md` in one command
+
+From the project root:
+
+```bash
+npx skills add delwarJnu11/skillforge --skill '*' --agent codex claude-code --copy -y && npx github:delwarJnu11/skillforge tools
+```
+
+- `.agents/skills/` holds all 20 skills for Codex, Cursor, Amp, Cline and the other agents that read the shared folder.
+- `.claude/skills/` holds the same 20 skills for Claude Code (real copies, not symlinks, so they survive a git clone on Windows).
+- `CLAUDE.md` gets the SkillForge routing block.
+
+The `tools` step also adds the REA MCP server to `.mcp.json` and installs the `graphify` CLI. The `skills` CLI writes `skills-lock.json` too.
+
 ### Option A: skills.sh (skill files only)
 
 ```bash
