@@ -19,9 +19,11 @@ One install, five Claude skills, plus a router that tells Claude when to use eac
 
 ```bash
 npx skills add delwarJnu11/skillforge          # pick skills interactively
-npx skills add delwarJnu11/skillforge --all    # all 20 skill folders
+npx skills add delwarJnu11/skillforge --skill '*' --agent codex -y   # all 20 skills into .agents/skills only
 npx github:delwarJnu11/skillforge tools        # then: graphify CLI + REA MCP + CLAUDE.md
 ```
+
+`--all` means `--skill '*' --agent '*'`, so it also writes `.claude/skills/` (symlinks for Claude Code) and `agent/skills/` (for the Eve agent). Pick a universal agent such as `codex` to get only the shared `.agents/skills/` folder.
 
 The `skills` CLI copies skill files only. Graphify also needs its Python CLI and REA needs its MCP server, so run the `tools` command once afterwards. The router skill offers to do this the first time it notices either piece is missing.
 
